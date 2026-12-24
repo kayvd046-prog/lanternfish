@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createServer } from '../server/index.js';
 import { createVideoStore } from '../server/media.js';
+import { createPreferences } from '../server/preferences.js';
 
 const PORT = 43872;
 const ORIGIN = `http://127.0.0.1:${PORT}`;
@@ -98,6 +99,7 @@ const app = createServer({
     startLogin: () => { throw Object.assign(new Error('Login does not work in the demo.'), { status: 400 }); },
   },
   videos: createVideoStore({ folder: path.join(os.tmpdir(), 'lanternfish-demo-videos') }),
+  preferences: createPreferences({ folder: path.join(os.tmpdir(), 'lanternfish-demo') }),
   lyrics: { options: async () => [{ id: 1, title: 'Demo', album: 'First', duration: 48, synced: true }, { id: 2, title: 'Demo', album: 'Live', duration: 52, synced: false }], find: async ({ title, id }) => {
     if (id === 2) return { id: 2, synced: false, lines: LINES.map((text) => ({ time: null, text })) };
     if (title === SONGS[3][0]) return null;

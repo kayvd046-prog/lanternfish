@@ -85,3 +85,10 @@ export function pickColors(pixels) {
   const vivid = ({ h, s }) => hslToRgb(h, colorless ? 0 : Math.max(0.75, s), colorless ? 0.8 : 0.58);
   return { base, glow, accent, edge: [vivid(first), vivid(second)] };
 }
+
+// Spotify only says "Playback error". One song failing is about that song; several songs, or one song
+// again and again, point to Spotify itself. Failures are { uri, at }, with at in milliseconds.
+export function spotifyIsDown(failures, at) {
+  const recent = failures.filter((failure) => at - failure.at < 2 * 60_000);
+  return recent.length >= 3 || new Set(recent.map((failure) => failure.uri)).size >= 2;
+}

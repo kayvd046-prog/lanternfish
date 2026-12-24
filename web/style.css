@@ -178,7 +178,7 @@ body:not(.filmed) #dots { display: none; }
 /* --- Row above the bar --- */
 
 #tools { grid-row: 3; display: flex; align-items: center; gap: 10px; min-height: 40px; }
-.gap { flex: 1; }
+.gap { flex: 1; min-width: 0; overflow: hidden; text-align: right; text-overflow: ellipsis; white-space: nowrap; color: var(--soft); font-size: 12.500px; text-shadow: 0 1px 6px rgb(0 0 0 / .7); }
 .round { position: relative; flex: none; width: 34px; height: 34px; padding: 9px; border-radius: 50%; background: rgb(18 19 21 / .72); }
 #tools .chip { display: none; min-height: 34px; padding: 6px 14px; border-radius: 99px; background: rgb(18 19 21 / .72); color: var(--soft); font-size: 13px; }
 .wants-lyrics #tools .chip { display: block; }

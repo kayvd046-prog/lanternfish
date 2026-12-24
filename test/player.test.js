@@ -9,7 +9,8 @@ import { after, test } from 'node:test';
 import { Auth } from '../server/auth.js';
 import { createServer } from '../server/index.js';
 import { createLyrics, createVideoStore, createWallpaper, parseLrc, pickVideo } from '../server/media.js';
-import { activeLine, contrast, formatTime, hslToRgb, pickColors } from '../web/util.js';
+import { createPreferences } from '../server/preferences.js';
+import { activeLine, contrast, formatTime, hslToRgb, pickColors, spotifyIsDown } from '../web/util.js';
 
 const CLIENT = '0123456789abcdef0123456789abcdef';
 const REDIRECT = 'http://127.0.0.1:43871/callback';
@@ -159,6 +160,7 @@ test('wallpaper is a music video of this very song', () => {
   assert.equal(pick('Dua Lipa', 'Levitating (feat. DaBaby)', video('Dua Lipa', 'Levitating (Remix)', 'remix'), video('Dua Lipa', 'Levitating (Lyric Video)', 'lyric'), video('Dua Lipa', 'Levitating (feat. DaBaby)', 'right')), 'right');
   assert.equal(pick('Beyoncé', 'Halo - 2011 Remaster', video('Beyonce', 'Halo', 'halo')), 'halo');
   assert.equal(pick('Drake', 'Passionfruit', video('Prudence', 'Passionfruit (Drake Cover)', 'cover')), undefined);
+  assert.equal(pick('Mobb Deep', 'Shook Ones, Pt. II', video('Mobb Deep', 'Shook Ones, Pt. I', 'one'), video('Mobb Deep', 'Shook Ones', 'two')), 'two');
   assert.equal(pick('Radiohead', 'No Surprises', video('Radiohead', 'Creep', 'creep')), undefined);
   assert.equal(pickVideo([{ artistName: 'A', trackName: 'B', previewUrl: 'https://itunes.apple.com.example/a.m4v' }], { artist: 'A', title: 'B' }), null);
 });
@@ -176,7 +178,78 @@ test('wallpaper comes from the artist\'s own videos, and answers are remembered'
   assert.equal(calls.length, 2);
   assert.equal(await get({ artist: 'A', title: 'Other' }), null);
   assert.equal(await get({ artist: 'A', title: 'Other' }), null);
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 5);
+});
+
+test('wallpaper finds the artist when Apple does not know the song', async () => {
+  const get = createWallpaper({
+    fetchImpl: async (address) => {
+      const url = new URL(address);
+      if (url.pathname === '/lookup') {
+        assert.equal(url.searchParams.get('id'), '7,9');
+        return reply(200, { results: [{ artistName: 'Dave', trackName: 'Verdansk (Survival Mode)', previewUrl: 'https://video-ssl.itunes.apple.com/v.m4v' }] });
+      }
+      const artists = [{ artistName: 'Dave East', artistId: 3 }, { artistName: 'Dave', artistId: 7 }, { artistName: 'DAVE', artistId: 9 }];
+      return reply(200, { results: url.searchParams.get('entity') === 'musicArtist' ? artists : [] });
+    },
+  });
+  assert.equal(await get({ artist: 'Dave', title: 'Verdansk' }), 'https://video-ssl.itunes.apple.com/v.m4v');
+});
+
+test('wallpaper falls back to the British store, and asks again after an hour', async () => {
+  let time = 0;
+  let available = false;
+  const calls = [];
+  const get = createWallpaper({
+    clock: () => time,
+    fetchImpl: async (address) => {
+      const url = new URL(address);
+      const country = url.searchParams.get('country');
+      calls.push(country);
+      if (url.searchParams.get('entity') === 'song') return reply(200, { results: [{ artistName: 'A', artistId: 7 }] });
+      if (url.pathname !== '/lookup') return reply(200, { results: [] });
+      return reply(200, { results: [{ artistName: 'A', trackName: 'B', previewUrl: country === 'GB' && available ? 'https://video-ssl.itunes.apple.com/b.m4v' : undefined }] });
+    },
+  });
+  assert.equal(await get({ artist: 'A', title: 'B' }), null);
+  available = true;
+  const before = calls.length;
+  assert.equal(await get({ artist: 'A', title: 'B' }), null);
+  assert.equal(calls.length, before);
+  time = 61 * 60_000;
+  assert.equal(await get({ artist: 'A', title: 'B' }), 'https://video-ssl.itunes.apple.com/b.m4v');
+  assert.equal(calls.at(-1), 'GB');
+});
+
+test('a failed video search is not remembered as "no video"', async () => {
+  let status = 503;
+  const get = createWallpaper({ fetchImpl: async () => reply(status, { results: [{ artistName: 'A', artistId: 7, trackName: 'B', previewUrl: 'https://video-ssl.itunes.apple.com/b.m4v' }] }) });
+  await assert.rejects(get({ artist: 'A', title: 'B' }), /503/);
+  status = 200;
+  assert.ok(await get({ artist: 'A', title: 'B' }));
+});
+
+test('settings are merged, checked, and a damaged file is set aside', () => {
+  const place = folder();
+  const file = path.join(place, 'preferences.json');
+  const { read, save } = createPreferences({ folder: place });
+  assert.deepEqual(read(), {});
+  save({ volume: 0.4, pins: [{ uri: 'x' }] });
+  save({ volume: 0.5 });
+  assert.deepEqual(createPreferences({ folder: place }).read(), { volume: 0.5, pins: [{ uri: 'x' }] });
+  for (const wrong of [{ other: 1 }, { volume: 'loud' }, { pins: {} }, { constructor: {} }, [], null]) assert.throws(() => save(wrong), { status: 400 });
+  writeFileSync(file, '{"volume":');
+  assert.deepEqual(read(), {});
+  assert.equal(readFileSync(path.join(place, 'preferences.damaged.json'), 'utf8'), '{"volume":');
+});
+
+test('one failing song is not an outage, several are', () => {
+  const failed = (...list) => list.map(([uri, at]) => ({ uri, at }));
+  assert.equal(spotifyIsDown(failed(['a', 0]), 0), false);
+  assert.equal(spotifyIsDown(failed(['a', 0], ['a', 3000]), 3000), false);
+  assert.equal(spotifyIsDown(failed(['a', 0], ['b', 3000]), 3000), true);
+  assert.equal(spotifyIsDown(failed(['a', 0], ['a', 3000], ['a', 6000]), 6000), true);
+  assert.equal(spotifyIsDown(failed(['a', 0], ['b', 180_000]), 180_000), false);
 });
 
 test('every cover colour keeps text readable', () => {

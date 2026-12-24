@@ -150,21 +150,28 @@ const credits = (text) => `|${text.split(/[,&+;/()[\]]|\s(?:feat|ft|featuring|wi
 export function pickVideo(results, { artist, title }) {
   const wantedArtist = credits(artist);
   const wantedTitle = baseTitle(title);
+  // Apple lists the video of "Shook Ones, Pt. II" as "Shook Ones". A video that names another part never matches.
+  const titles = [wantedTitle, wantedTitle.replace(/ (?:pt|part) (?:\d+|[ivx]+)$/, '')];
   const rank = (item) => {
     const name = plainText(item.trackName);
     if (name === plainText(title)) return 0;
     return OTHER_VERSION.test(name) && !OTHER_VERSION.test(plainText(title)) ? 2 : 1;
   };
   return results
-    .filter((item) => previewUrl(item.previewUrl) && baseTitle(item.trackName ?? '') === wantedTitle
+    .filter((item) => previewUrl(item.previewUrl) && titles.includes(baseTitle(item.trackName ?? ''))
       && credits(item.artistName ?? '').includes(wantedArtist))
     .sort((a, b) => rank(a) - rank(b))[0]?.previewUrl ?? null;
 }
 
+// Some previews exist in one store only.
+const STORES = ['US', 'GB'];
+const HOUR = 60 * 60_000;
+
 // Apple's public search returns short previews of music videos. Receives artist and title.
-export function createWallpaper({ fetchImpl = fetch } = {}) {
+export function createWallpaper({ fetchImpl = fetch, clock = Date.now } = {}) {
   const songs = new Map();
   const artists = new Map();
+  const lists = new Map();
 
   async function request(path, params) {
     const response = await fetchImpl(`https://itunes.apple.com/${path}?${new URLSearchParams({ country: 'US', ...params })}`, { signal: AbortSignal.timeout(10_000) });
@@ -172,24 +179,50 @@ export function createWallpaper({ fetchImpl = fetch } = {}) {
     return (await response.json()).results;
   }
 
-  // The search misses many videos that are in the artist's own list.
-  async function artistVideos(artist, term) {
+  async function artistIds(artist, term) {
     const name = plainText(artist);
     if (artists.has(name)) return artists.get(name);
-    const song = (await request('search', { term, entity: 'song', limit: 10 })).find((item) => plainText(item.artistName ?? '') === name);
-    if (!song) return [];
-    const videos = await request('lookup', { id: song.artistId, entity: 'musicVideo', limit: 200 });
-    return remember(artists, name, videos.filter((item) => item.previewUrl)
-      .map(({ artistName, trackName, previewUrl: url }) => ({ artistName, trackName, previewUrl: url })));
+    const sameName = (item) => plainText(item.artistName ?? '') === name;
+    const song = (await request('search', { term, entity: 'song', limit: 10 })).find(sameName);
+    // Apple does not find every song. Then search by name alone; several artists can share it.
+    const ids = song ? [song.artistId]
+      : (await request('search', { term: artist, entity: 'musicArtist', limit: 50 })).filter(sameName).slice(0, 5).map((item) => item.artistId);
+    return ids.length ? remember(artists, name, ids.join(',')) : null;
+  }
+
+  // The search misses many videos that are in the artist's own list.
+  async function artistVideos(id, country) {
+    const key = `${country} ${id}`;
+    const known = lists.get(key);
+    if (known && clock() < known.until) return known.videos;
+    const videos = (await request('lookup', { id, entity: 'musicVideo', limit: 200, country })).filter((item) => item.previewUrl)
+      .map(({ artistName, trackName, previewUrl: url }) => ({ artistName, trackName, previewUrl: url }));
+    return remember(lists, key, { videos, until: clock() + HOUR }).videos;
+  }
+
+  async function find(artist, title) {
+    const term = `${artist} ${baseTitle(title)}`;
+    const id = await artistIds(artist, term);
+    if (id) {
+      for (const country of STORES) {
+        const url = pickVideo(await artistVideos(id, country), { artist, title });
+        if (url) return url;
+      }
+    }
+    for (const country of STORES) {
+      const url = pickVideo(await request('search', { term, entity: 'musicVideo', limit: 25, country }), { artist, title });
+      if (url) return url;
+    }
+    return null;
   }
 
   return async ({ artist, title }) => {
     if (!artist || !title) return null;
     const key = JSON.stringify([artist, title]);
-    if (songs.has(key)) return songs.get(key);
-    const term = `${artist} ${baseTitle(title)}`;
-    const found = pickVideo(await artistVideos(artist, term), { artist, title })
-      ?? pickVideo(await request('search', { term, entity: 'musicVideo', limit: 25 }), { artist, title });
-    return remember(songs, key, found);
+    const known = songs.get(key);
+    // "No video" is asked again after an hour: Apple sometimes misses one, or adds it later.
+    if (known && (known.url || clock() < known.until)) return known.url;
+    const url = await find(artist, title);
+    return remember(songs, key, { url, until: clock() + HOUR }).url;
   };
 }

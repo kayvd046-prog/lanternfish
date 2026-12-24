@@ -43,7 +43,7 @@ The background process stops 15 seconds after you close the window.
 
 "Wrong video" in the `…` menu keeps a music video from returning for that song.
 
-The round buttons above the bar switch music videos, the edge light and the compact view.
+The round buttons above the bar switch music videos, the edge light and the compact view. When a song has no video, the text beside them says why.
 
 ## What goes where
 
@@ -61,6 +61,7 @@ Your Spotify login is encrypted by Windows for your own account and stored in `.
 - Spotify's [Developer Policy](https://developer.spotify.com/policy) does not allow syncing its music with video, or combining its streams with content from other services, lyrics included. Apple offers its previews [to promote its store, not for entertainment](https://developer.apple.com/library/archive/documentation/AudioVideo/Conceptual/iTuneSearchAPI/index.html). The video wallpaper and lyrics therefore do not fit these terms. Music videos are off until you switch them on; lyrics are on, and the lyrics button switches them off. Using them is your own decision.
 - Not every song has a video or lyrics.
 - Spotify does not tell other apps which playlists you pinned there. Pin them again in the player with the pin on a playlist; pins stay on this computer.
+- Your settings, pins, lyrics choices and removed videos are in `.spotify-player\preferences.json` in your user folder.
 - Spotify does not show other apps the songs in playlists made by other people.
 
 ## Development

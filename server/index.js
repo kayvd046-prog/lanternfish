@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Auth } from './auth.js';
 import { createLyrics, createVideoStore, createWallpaper } from './media.js';
+import { createPreferences } from './preferences.js';
 
 export const PORT = 43871;
 const WEB = fileURLToPath(new URL('../web/', import.meta.url));
@@ -37,7 +38,7 @@ async function readBody(request) {
   let text = '';
   for await (const chunk of request) {
     text += chunk;
-    if (text.length > 10_000) throw new Error('Request too large');
+    if (text.length > 1_000_000) throw new Error('Request too large');
   }
   return JSON.parse(text);
 }
@@ -61,7 +62,7 @@ async function sendVideo(request, response, file) {
   return stream.pipe(response);
 }
 
-export function createServer({ port = PORT, auth, lyrics, videos, wallpaper, transform = (_name, body) => body, onIdle }) {
+export function createServer({ port = PORT, auth, lyrics, videos, wallpaper, preferences, transform = (_name, body) => body, onIdle }) {
   const host = `127.0.0.1:${port}`;
   let windows = 0;
   let idleTimer;
@@ -84,6 +85,8 @@ export function createServer({ port = PORT, auth, lyrics, videos, wallpaper, tra
   });
   const routes = {
     'GET /api/status': () => auth.status(),
+    'GET /api/preferences': () => preferences.read(),
+    'POST /api/preferences': (_query, body) => preferences.save(body),
     'GET /api/token': async () => ({ token: await auth.getAccessToken() }),
     'GET /api/lyrics': (query) => lyrics.find({ ...song(query), id: Number(query.get('id')) || undefined }),
     'GET /api/lyrics/options': (query) => lyrics.options(song(query)),
@@ -146,12 +149,14 @@ export function createServer({ port = PORT, auth, lyrics, videos, wallpaper, tra
 }
 
 function serve() {
+  const folder = path.join(os.homedir(), '.spotify-player');
   const auth = new Auth({ redirectUri: `http://127.0.0.1:${PORT}/callback` });
   const server = createServer({
     auth,
     lyrics: createLyrics(),
-    videos: createVideoStore({ folder: path.join(os.homedir(), '.spotify-player', 'videos') }),
+    videos: createVideoStore({ folder: path.join(folder, 'videos') }),
     wallpaper: createWallpaper(),
+    preferences: createPreferences({ folder }),
     onIdle: () => process.exit(0),
   });
   server.on('error', (error) => {

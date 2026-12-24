@@ -1,4 +1,4 @@
-import { activeLine, formatTime, pickColors } from '/util.js';
+import { activeLine, formatTime, pickColors, spotifyIsDown } from '/util.js';
 
 const SDK = 'https://sdk.scdn.co/spotify-player.js';
 const API = 'https://api.spotify.com/v1';
@@ -7,13 +7,14 @@ const LYRIC_FONTS = ['Alfa Slab One', 'Black Ops One', 'Bowlby One', 'Anton'];
 
 const $ = (id) => document.getElementById(id);
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
-const prefs = { lyrics: true, cover: true, list: true, wallpaper: false, edge: true, compact: false, ...JSON.parse(localStorage.getItem('prefs') || '{}') };
+const stored = await loadStored();
+const prefs = { lyrics: true, cover: true, list: true, wallpaper: false, edge: true, compact: false, ...stored.prefs };
 // Lyrics the listener picked, by song.
-const lyricChoices = JSON.parse(localStorage.getItem('lyric-choices') || '{}');
+const lyricChoices = stored['lyric-choices'] ?? {};
 // Spotify does not tell other apps what you pinned there, so pins are kept here.
-let pins = JSON.parse(localStorage.getItem('pins') || '[]');
+let pins = stored.pins ?? [];
 // Songs whose video was marked as wrong.
-const wrongVideos = new Set(JSON.parse(localStorage.getItem('wrong-videos') || '[]'));
+const wrongVideos = new Set(stored['wrong-videos']);
 const now = { track: null, item: null, context: null, paused: true, position: 0, stamp: 0, shuffle: false, repeat: 0 };
 let player;
 let deviceId;
@@ -60,6 +61,32 @@ async function local(path, body) {
   const data = await response.json();
   if (!response.ok) throw Object.assign(new Error(data.error), { status: response.status });
   return data;
+}
+
+// Settings live in the user folder. The browser keeps a copy, which also brings over settings from older versions.
+async function loadStored() {
+  const copy = {};
+  for (const key of ['prefs', 'lyric-choices', 'pins', 'wrong-videos', 'volume']) {
+    const text = localStorage.getItem(key);
+    if (text !== null) copy[key] = JSON.parse(text);
+  }
+  try {
+    const saved = await local('preferences');
+    const missing = Object.fromEntries(Object.entries(copy).filter(([key]) => !(key in saved)));
+    if (Object.keys(missing).length) await local('preferences', missing);
+    return { ...copy, ...saved };
+  } catch (error) {
+    console.warn('Settings come from the browser copy:', error.message);
+    return copy;
+  }
+}
+
+function store(key, value) {
+  localStorage.setItem(key, JSON.stringify(value));
+  local('preferences', { [key]: value }).catch((error) => {
+    console.warn(error.message);
+    notify('This setting could not be saved. It may be gone after a restart.');
+  });
 }
 
 async function spotify(path, { method = 'GET', body } = {}, retry = true) {
@@ -146,7 +173,7 @@ const isPinned = (uri) => pins.some((item) => item.uri === uri);
 
 function savePins(next) {
   pins = next;
-  localStorage.setItem('pins', JSON.stringify(pins));
+  store('pins', pins);
 }
 
 function togglePin({ id, uri, name, images, owner, items, tracks }) {
@@ -325,6 +352,7 @@ function render() {
   $('open-artist').hidden = !track;
   $('video-wrong').hidden = !track || now.ownVideo || !prefs.wallpaper || !(wrongVideos.has(track.uri) || $('wallpaper').src);
   $('video-wrong').textContent = track && wrongVideos.has(track.uri) ? 'Look for a video again' : 'Wrong video';
+  if ($('video-note').textContent !== videoNote()) $('video-note').textContent = videoNote();
   drawMini();
   $('open-spotify').hidden = !track;
   $('video-choose').hidden = !track;
@@ -551,7 +579,7 @@ async function listLyrics() {
     button.addEventListener('click', guard(async () => {
       box.hidePopover();
       lyricChoices[track.uri] = option.id;
-      localStorage.setItem('lyric-choices', JSON.stringify(lyricChoices));
+      store('lyric-choices', lyricChoices);
       if (!await loadLyrics(track)) throw new Error('These lyrics cannot be loaded.');
     }));
     return button;
@@ -609,6 +637,18 @@ function followLyrics() {
 let wallpaperTimer;
 let releaseTimer;
 let released = false;
+// What came of the search for this song: '', 'none', 'unreachable' or 'broken'.
+let videoResult = '';
+
+// Says why there is no video, so a missing one is not a riddle.
+function videoNote() {
+  if (!now.track || $('wallpaper').src) return '';
+  if (calm.matches) return 'No video: Windows is set to less motion';
+  if (videoResult === 'broken') return 'This video cannot be played';
+  if (!prefs.wallpaper) return 'Music videos are off';
+  if (wrongVideos.has(now.track.uri)) return 'Video removed for this song';
+  return { none: 'No music video found', unreachable: 'Music videos cannot be reached' }[videoResult] ?? '';
+}
 
 function clearWallpaper() {
   clearTimeout(wallpaperTimer);
@@ -619,12 +659,14 @@ function clearWallpaper() {
 function loadWallpaper(track) {
   clearWallpaper();
   now.ownVideo = false;
+  videoResult = '';
   const wanted = track && !calm.matches;
   // Waiting lets the old video fade out and skips downloads while someone jumps through songs.
   wallpaperTimer = setTimeout(async () => {
     const video = $('wallpaper');
     video.removeAttribute('src');
     video.load();
+    render();
     if (!wanted) return;
     released = document.hidden;
     if (released) return;
@@ -637,9 +679,13 @@ function loadWallpaper(track) {
       if (now.track !== track) return;
       now.ownVideo = own;
       if (url) video.src = url;
+      else videoResult = 'none';
       render();
     } catch (error) {
       console.warn(error.message);
+      if (now.track !== track) return;
+      videoResult = 'unreachable';
+      render();
     }
   }, 900);
 }
@@ -940,8 +986,8 @@ for (const button of document.querySelectorAll('[data-pref]')) {
   button.addEventListener('click', () => {
     const { pref } = button.dataset;
     prefs[pref] = !prefs[pref];
-    localStorage.setItem('prefs', JSON.stringify(prefs));
     if (prefs[pref] && ['lyrics', 'list'].includes(pref)) prefs.compact = false;
+    store('prefs', prefs);
     shownLine = -1;
     render();
     if (pref === 'wallpaper') loadWallpaper(now.track);
@@ -1008,7 +1054,7 @@ $('video-wrong').addEventListener('click', () => {
   $('menu').hidePopover();
   const { uri } = now.track;
   if (!wrongVideos.delete(uri)) wrongVideos.add(uri);
-  localStorage.setItem('wrong-videos', JSON.stringify([...wrongVideos]));
+  store('wrong-videos', [...wrongVideos]);
   notify(wrongVideos.has(uri) ? 'This video will not return for this song.' : 'Looking for a video…');
   loadWallpaper(now.track);
 });
@@ -1041,16 +1087,21 @@ on('seek', 'change', () => {
   seeking = false;
   return seek(Number($('seek').value));
 });
-$('volume').value = localStorage.getItem('volume') ?? 0.6;
+$('volume').value = stored.volume ?? 0.6;
 fill($('volume'));
 on('volume', 'input', () => {
   fill($('volume'));
-  localStorage.setItem('volume', $('volume').value);
   return player?.setVolume(Number($('volume').value));
 });
+$('volume').addEventListener('change', () => store('volume', Number($('volume').value)));
 
 $('wallpaper').addEventListener('canplay', () => setFilmed(true));
-$('wallpaper').addEventListener('error', () => setFilmed(false));
+$('wallpaper').addEventListener('error', () => {
+  setFilmed(false);
+  $('wallpaper').removeAttribute('src');
+  videoResult = 'broken';
+  render();
+});
 
 let searchTimer;
 function search() {
@@ -1134,6 +1185,14 @@ on('logout', 'click', async () => {
   showSetup(await local('logout', {}));
 });
 
+let failures = [];
+function onPlaybackError({ message }) {
+  console.warn('Spotify:', message);
+  failures = [...failures, { uri: now.track?.uri, at: Date.now() }].slice(-5);
+  if (spotifyIsDown(failures, Date.now())) notify('Spotify seems unable to deliver songs right now. Try again later.');
+  else notify(now.track ? `Spotify could not play “${now.track.name}”. Try it again or pick another song.` : 'Spotify could not play this song.');
+}
+
 async function connect() {
   await new Promise((resolve, reject) => {
     window.onSpotifyWebPlaybackSDKReady = resolve;
@@ -1158,7 +1217,7 @@ async function connect() {
   player.addListener('initialization_error', () => notify('Edge cannot play protected music on this computer.'));
   player.addListener('authentication_error', () => notify('Spotify does not accept your login. Log out and in again.'));
   player.addListener('account_error', () => notify('Playback needs Spotify Premium.'));
-  player.addListener('playback_error', ({ message: text }) => notify(`This song does not play: ${text}`));
+  player.addListener('playback_error', onPlaybackError);
   player.addListener('autoplay_failed', () => notify('Edge blocked automatic playback. Press play.'));
   if (!await player.connect()) throw new Error('Connecting to Spotify failed.');
 }
