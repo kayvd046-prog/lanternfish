@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="application-name" content="Lanternfish">
+  <title>Lanternfish</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%230b0b0e'/%3E%3Cpath d='M10 13v13l12-6.500z' fill='%2354e0c8'/%3E%3Cpath d='M12 13c0-6 7-8 11-4.500' fill='none' stroke='%2354e0c8' stroke-width='1.600'/%3E%3Ccircle cx='23.500' cy='9.500' r='2.500' fill='%23fff3c4'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/fonts.css">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <div class="stage" aria-hidden="true">
+    <canvas class="scene shown" width="192" height="120"></canvas>
+    <canvas class="scene" width="192" height="120"></canvas>
+    <video id="wallpaper" muted loop playsinline></video>
+  </div>
+  <div class="edge" aria-hidden="true"><i class="top"></i><i class="right"></i><i class="bottom"></i><i class="left"></i></div>
+
+  <main id="setup" hidden>
+    <p class="brand">Lanternfish</p>
+    <h1>Connect Spotify</h1>
+    <ol>
+      <li>Open the <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noreferrer">Spotify dashboard</a> and create an app. You need Spotify Premium.</li>
+      <li>Set the Redirect URI to <code id="redirect"></code></li>
+      <li>Tick Web API and Web Playback SDK, then save.</li>
+      <li>Paste the Client ID here.</li>
+    </ol>
+    <form id="login-form">
+      <label for="client-id">Client ID</label>
+      <input id="client-id" autocomplete="off" spellcheck="false" maxlength="32" required>
+      <button class="primary">Log in with Spotify</button>
+    </form>
+  </main>
+
+  <div id="player" hidden>
+    <div id="clock"><span id="date"></span><time id="time"></time></div>
+
+    <aside id="queue-pane" aria-label="Up next">
+      <div class="sheet">
+        <div class="list-head">
+          <button popovertarget="sources" title="Choose a playlist">
+            <span id="mosaic"></span>
+            <span class="names"><strong><span id="list-title">Continue Playing</span><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></strong><span id="list-detail"></span></span>
+          </button>
+          <button id="reload" class="round" aria-label="Refresh up next" title="Refresh"><svg viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.200-5.100M17 3v4.200h-4.200"/></svg></button>
+        </div>
+        <div id="current-row"></div>
+        <div id="up-next"></div>
+      </div>
+    </aside>
+
+    <main id="now">
+      <div id="flow" aria-label="Covers"></div>
+      <div id="lyrics" aria-label="Lyrics"></div>
+      <p id="empty">Pick a song from your queue, or open your playlists.</p>
+    </main>
+
+    <section id="library" aria-label="Library" hidden>
+      <header id="library-head">
+        <button id="library-back" class="round" aria-label="Back" title="Back" hidden><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <nav aria-label="Library"><button data-view="playlists">Playlists</button><button data-view="liked">Songs</button><button data-view="albums">Albums</button></nav>
+        <button id="library-close" class="round" aria-label="Close" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </header>
+      <div id="library-body"></div>
+    </section>
+
+    <div id="tools">
+      <button data-pref="cover" class="round" aria-label="Cover beside lyrics" title="Cover"><svg viewBox="0 0 24 24"><path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="2.800"/></svg></button>
+      <button id="lyrics-open" class="chip" popovertarget="lyrics-box">Other lyrics</button>
+      <div id="dots"></div>
+      <button id="transfer" class="pill" disabled>Continue here</button>
+      <span class="gap"></span>
+      <button id="library-open" class="round" aria-label="Playlists and library" title="Playlists and library"><svg viewBox="0 0 24 24"><path d="M5 4.500v15M10 4.500v15M14.500 5l4.500 14"/></svg></button>
+      <button id="search-open" class="round" aria-label="Search" title="Search"><svg viewBox="0 0 24 24"><circle cx="10.500" cy="10.500" r="6"/><path d="M15 15l5 5"/></svg></button>
+      <button data-pref="wallpaper" class="round" aria-label="Music videos as wallpaper" title="Music videos"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10.200 9.200v5.600l4.600-2.800z"/></svg></button>
+      <button data-pref="edge" class="round" aria-label="Edge light" title="Edge light"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.500"/></svg></button>
+      <button id="mini-open" class="round" aria-label="Mini player on top of other windows" title="Mini player"><svg viewBox="0 0 24 24"><path d="M20 11V7a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h4"/><rect x="12" y="13.500" width="9" height="6.500" rx="1.500" fill="currentColor"/></svg></button>
+      <button data-pref="compact" class="round" aria-label="Show only the bar" title="Compact"><svg viewBox="0 0 24 24"><path d="M20 4l-6 6m0-4.500V10h4.500M4 20l6-6m0 4.500V14H5.500"/></svg></button>
+      <form id="search-form" role="search" hidden>
+        <svg viewBox="0 0 24 24"><circle cx="10.500" cy="10.500" r="6"/><path d="M15 15l5 5"/></svg>
+        <input id="search" type="text" placeholder="Search Spotify" aria-label="Search Spotify" autocomplete="off" spellcheck="false">
+        <button id="search-close" type="button" class="round" aria-label="Close search"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
+      </form>
+    </div>
+
+    <footer>
+      <button id="shuffle" class="icon small" aria-label="Shuffle" title="Shuffle" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 7h3.500c5 0 6 10 11 10H21m-3-3 3 3-3 3M3 17h3.500c1.500 0 2.600-.9 3.500-2.200M14 9.200C14.900 7.900 16 7 17.500 7H21m-3-3 3 3-3 3"/></svg></button>
+      <button id="previous" class="icon" aria-label="Previous"><svg viewBox="0 0 24 24" class="solid"><path d="M12.500 5.500v13L3 12zM21.500 5.500v13L12 12z"/></svg></button>
+      <button id="toggle" class="icon" aria-label="Play"><svg viewBox="0 0 24 24" class="solid"><path class="play" d="M7 4v16l13-8z"/><path class="pause" d="M6 4h4.200v16H6zM13.800 4H18v16h-4.200z"/></svg></button>
+      <button id="next" class="icon" aria-label="Next"><svg viewBox="0 0 24 24" class="solid"><path d="M2.500 5.500v13L12 12zM11.500 5.500v13L21 12z"/></svg></button>
+      <button id="repeat" class="icon small" aria-label="Repeat: off" title="Repeat" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M17 2.500l3 3-3 3M4 11.500v-2a4 4 0 0 1 4-4h12M7 21.500l-3-3 3-3M20 12.500v2a4 4 0 0 1-4 4H4"/></svg><span class="one">1</span></button>
+      <div class="playing-now">
+        <img id="mini-cover" alt="">
+        <div class="names"><strong id="mini-title"></strong><span id="mini-artist"></span></div>
+        <button id="save" class="icon small" aria-label="Save to your songs" title="Save" aria-pressed="false" hidden><svg viewBox="0 0 24 24"><path d="M12 20s-7.500-4.700-7.500-10A4.300 4.300 0 0 1 12 7.300 4.300 4.300 0 0 1 19.500 10c0 5.300-7.500 10-7.500 10z"/></svg></button>
+        <button class="icon small" popovertarget="menu" aria-label="More" title="More"><svg viewBox="0 0 24 24" class="solid"><circle cx="5" cy="12" r="1.900"/><circle cx="12" cy="12" r="1.900"/><circle cx="19" cy="12" r="1.900"/></svg></button>
+        <div class="progress">
+          <span id="elapsed">0:00</span>
+          <input id="seek" type="range" min="0" max="1" value="0" step="1000" aria-label="Position in song">
+          <span id="duration">0:00</span>
+        </div>
+      </div>
+      <button data-pref="lyrics" class="icon small" aria-label="Lyrics" title="Lyrics"><svg viewBox="0 0 24 24"><path d="M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7l-4.500 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM8 9h8M8 12.500h5"/></svg></button>
+      <button data-pref="list" class="icon small" aria-label="Up next" title="Up next"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg></button>
+      <button class="icon small" popovertarget="volume-box" aria-label="Volume" title="Volume"><svg viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z" fill="currentColor"/><path d="M15.500 9.200a4 4 0 0 1 0 5.600M18 6.500a8 8 0 0 1 0 11"/></svg></button>
+    </footer>
+  </div>
+
+  <div id="menu" popover>
+    <button id="open-artist">Show artist</button>
+    <button id="open-album">Show album</button>
+    <button id="video-wrong">Wrong video</button>
+    <button id="video-choose">Choose own video</button>
+    <button id="video-remove">Remove own video</button>
+    <a id="open-spotify" target="_blank" rel="noreferrer">Open in Spotify</a>
+    <hr>
+    <button id="logout">Log out</button>
+  </div>
+  <div id="sources" popover></div>
+  <input id="video-file" type="file" accept="video/mp4,video/webm" hidden>
+  <div id="lyrics-box" popover></div>
+  <div id="volume-box" popover><input id="volume" type="range" min="0" max="1" step="0.01" aria-label="Volume"></div>
+
+  <p id="notice" role="status"></p>
+</body>
+</html>

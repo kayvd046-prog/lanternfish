@@ -1,0 +1,4 @@
+* text=auto
+*.cmd text eol=crlf
+*.woff2 binary
+*.ico binary

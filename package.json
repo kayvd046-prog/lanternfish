@@ -1,0 +1,14 @@
+{
+  "name": "lanternfish",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Personal, lightweight Spotify player that runs in an Edge app window",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node server/index.js --launch",
+    "test": "node --test test/player.test.js",
+    "demo": "node test/demo.js"
+  }
+}

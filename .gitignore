@@ -1,0 +1,6 @@
+node_modules/
+# Local tools, notes and an abandoned trial
+.claude/
+.impeccable/
+docs/superpowers/
+proof/
